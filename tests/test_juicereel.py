@@ -29,12 +29,13 @@ def test_normalize_juice_reel_bets_to_average_stake_units():
     assert rows[1]["result"] == "loss"
 
 
-def test_normalize_accepts_void_as_push():
+def test_normalize_accepts_void_as_push_even_when_cancelled_stake_is_zero():
     rows = normalize_settled_bets([
-        bet(1, "2025-01-01T12:00:00Z", 100, 0, "Cancelled"),
+        bet(1, "2025-01-01T12:00:00Z", 0, 0, "Cancelled"),
         bet(2, "2025-01-02T12:00:00Z", 100, 10, "Won"),
     ])
     assert rows[0]["result"] == "push"
+    assert rows[0]["stake"] == 0
 
 
 def test_normalize_rejects_mixed_currencies():
