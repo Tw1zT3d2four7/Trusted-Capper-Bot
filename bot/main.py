@@ -168,16 +168,64 @@ class ApplyModal(discord.ui.Modal, title="Trusted Capper Application"):
         if rows:
             await db.add_bets(inter.user.id, app_id, rows)
 
+        # Applications are decided automatically. Staff approval buttons are not part
+        # of the normal path; staff can still revoke a role for moderation.
+        passed = bool(rows) and all(ok for ok, _ in checks)
+        role = inter.guild.get_role(config.ROLE_ID)
+        outcome = "not_qualified"
+        reason = None
+        if passed:
+            if role is None:
+                reason = "The configured Trusted Capper role does not exist."
+            elif inter.guild.me is None or not inter.guild.me.guild_permissions.manage_roles:
+                reason = "The bot is missing the Manage Roles permission."
+            elif inter.guild.me.top_role <= role:
+                reason = "The bot role must be positioned above the Trusted Capper role."
+            else:
+                try:
+                    await inter.user.add_roles(role, reason=f"Automatically approved Trusted Capper application #{app_id}")
+                    await db.decide(app_id, "approved", inter.client.user.id if inter.client.user else 0,
+                                    "Automatically qualified")
+                    outcome = "approved"
+                except discord.Forbidden:
+                    reason = "Discord rejected the role assignment. Check the bot's Manage Roles permission and role hierarchy."
+                except discord.HTTPException:
+                    reason = "Discord could not complete the role assignment. Please try again later."
+        if outcome != "approved":
+            await db.decide(app_id, "denied" if not passed else "pending", 0,
+                            reason or "Did not meet all automatic qualification requirements.")
+
         embed = review_embed(app_id, inter.user, s, checks, str(self.source), str(self.link),
                              str(self.notes), self.proof, skipped)
+        if outcome == "approved":
+            embed.color = discord.Color.green()
+            embed.add_field(name="Automatic decision", value=f"✅ Approved — {role.mention} role assigned.", inline=False)
+        elif outcome == "pending":
+            embed.color = discord.Color.orange()
+            embed.add_field(name="Automatic decision", value=f"⚠️ Qualified, but role assignment needs server configuration: {reason}", inline=False)
+        else:
+            embed.color = discord.Color.red()
+            embed.add_field(name="Automatic decision", value="❌ Not approved — one or more requirements were not met.", inline=False)
         channel = inter.client.get_channel(config.REVIEW_CHANNEL_ID) or await inter.client.fetch_channel(config.REVIEW_CHANNEL_ID)
         files = [await self.record.to_file()] if self.record else []
-        msg = await channel.send(embed=embed, view=ReviewView(), files=files)
+        msg = await channel.send(embed=embed, files=files)
         await db.set_message(app_id, msg.id)
-        await inter.followup.send(
-            f"✅ Application #{app_id} submitted. Staff will review it and you'll get a DM with the result.",
-            ephemeral=True,
-        )
+        if outcome == "approved":
+            await inter.followup.send(
+                f"🎉 Application #{app_id} approved automatically! You've met the Trusted Capper requirements and received the {role.name} role.",
+                ephemeral=True,
+            )
+        elif outcome == "pending":
+            await inter.followup.send(
+                f"Your record qualifies, but I couldn't assign the role: {reason} Please contact the server administrator to correct the bot configuration.",
+                ephemeral=True,
+            )
+        else:
+            failed = "\\n".join(f"• {label}" for ok, label in checks if not ok)
+            await inter.followup.send(
+                f"Application #{app_id} was not approved because it did not meet the requirements:\\n{failed}",
+                ephemeral=True,
+            )
 
 
 class TCBot(commands.Bot):
