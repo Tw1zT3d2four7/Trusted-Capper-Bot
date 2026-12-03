@@ -1,6 +1,6 @@
 # Trusted Capper Bot
 
-Discord bot that lets members apply for a **Trusted Capper** role. Members submit their bet history, the bot calculates their record (bets, win rate, units, ROI, track-record length), runs automatic checks against your thresholds, and posts the application to a staff channel with Approve / Deny buttons. Approving grants the role.
+Discord bot that lets members apply for a **Trusted Capper** role. Members submit their bet history, the bot calculates their record (bets, win rate, units, ROI, track-record length), runs automatic checks against your thresholds, and evaluates the application automatically and grants the role when every qualification requirement is met.
 
 ## What it can and can't verify
 
@@ -8,20 +8,26 @@ Sportsbooks don't offer public APIs for reading a customer's account, so the bot
 
 - Calculates the record from a **CSV export** (Pikkit, Action Network, a Google Sheet, etc.)
 - Flags **duplicate bets** that already appear in another member's submission (copied records)
-- Shows staff the CSV and any screenshot proof so a human makes the final call
+- Retains the submitted CSV and evidence in the configured audit channel; the bot makes the routine qualification decision
 - Keeps the stored record so `/audit` can flag cappers who later go cold
 
-The automatic checks are advisory. Nothing is ever auto-approved.
+Applications that pass every configured check are automatically approved and assigned the Trusted Capper role. Staff are not required for routine approvals. Staff can still revoke a role for moderation.
 
 ## Commands
 
 | Command | Who | What |
 |---|---|---|
-| `/apply record:<csv> proof:<image>` | Members | Opens the application form |
+| `/apply record:<csv> proof:<image>` | Members | Automatically evaluates the submission and assigns the role if qualified |
 | `/record [member]` | Members (own), staff (anyone) | Shows stored stats |
 | `/submit-update record:<csv>` | Trusted Cappers | Adds newer bets to their record |
 | `/audit` | Staff | Lists all cappers with ROI and units, flags underperformers |
 | `/revoke member reason` | Staff | Removes the role |
+
+## Automatic qualification defaults
+
+The starting standards are **500 settled bets**, **180 calendar days** of history, **3% ROI**, and **+15 units** profit. Duplicate bets found in another member's record fail the automatic checks. These are configurable in `.env` using `MIN_BETS`, `MIN_DAYS`, `MIN_ROI`, and `MIN_UNITS`.
+
+The bot calculates from the submitted CSV; it cannot independently authenticate sportsbook exports. Treat uploaded records as self-reported evidence, not a guaranteed proof of future profitability. The bot also records the application outcome in the configured review/audit channel.
 
 ## CSV format
 
