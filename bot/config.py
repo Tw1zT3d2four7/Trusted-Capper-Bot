@@ -1,4 +1,7 @@
 import os
+from urllib.parse import urlparse
+
+from cryptography.fernet import Fernet
 
 
 def _int(name, default=0):
@@ -53,3 +56,21 @@ def validate():
     ]
     if missing:
         raise SystemExit(f"Missing required environment variables: {', '.join(missing)}")
+
+    oauth_values = (JUICEREEL_CLIENT_ID, JUICEREEL_CLIENT_SECRET,
+                    TOKEN_ENCRYPTION_KEY, OAUTH_REDIRECT_URI)
+    if any(oauth_values) and not all(oauth_values):
+        raise SystemExit(
+            "Juice Reel OAuth is partially configured. Set JUICEREEL_CLIENT_ID, "
+            "JUICEREEL_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY, and OAUTH_REDIRECT_URI together."
+        )
+    if all(oauth_values):
+        try:
+            Fernet(TOKEN_ENCRYPTION_KEY.encode("ascii"))
+        except (ValueError, TypeError, UnicodeError) as exc:
+            raise SystemExit("TOKEN_ENCRYPTION_KEY is not a valid Fernet key.") from exc
+        parsed = urlparse(OAUTH_REDIRECT_URI)
+        if parsed.scheme != "https" or not parsed.netloc or parsed.path != "/juicereel/callback":
+            raise SystemExit(
+                "OAUTH_REDIRECT_URI must be an HTTPS URL ending in /juicereel/callback."
+            )
