@@ -1,3 +1,5 @@
+![Trusted Capper Bot — Powered by Odds Intelligence](logo.png)
+
 # Trusted Capper Bot
 
 **Put your record to the test. Connect your Juice Reel account, verify your settled bet history, meet the qualification standards, and earn the Trusted Capper Discord role automatically.**
