@@ -15,6 +15,8 @@ from .juicereel import JuiceReelClient, JuiceReelError, normalize_settled_bets
 
 log = logging.getLogger("trusted-capper")
 MAX_CSV_BYTES = 2 * 1024 * 1024
+BRAND_GREEN = discord.Color.from_rgb(0, 255, 72)
+BRAND_FOOTER = "POWERED BY: Odds Intelligence"
 
 
 def is_staff(member):
@@ -42,8 +44,9 @@ def stats_text(s):
 
 
 def review_embed(app_id, member, s, checks, source, link, notes, proof, skipped):
-    e = discord.Embed(title=f"Trusted Capper Application #{app_id}", color=discord.Color.blurple())
+    e = discord.Embed(title=f"Trusted Capper Application #{app_id}", color=BRAND_GREEN)
     e.set_author(name=str(member), icon_url=member.display_avatar.url)
+    e.set_footer(text=BRAND_FOOTER)
     e.add_field(name="Applicant", value=f"{member.mention} (`{member.id}`)", inline=False)
     e.add_field(name="Tracking source", value=source[:1000] or "n/a", inline=True)
     e.add_field(name="Link", value=link[:1000] if link else "n/a", inline=True)
