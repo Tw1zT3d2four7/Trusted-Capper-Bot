@@ -1,3 +1,5 @@
+![Trusted Capper Bot — Powered by Odds Intelligence](logo.png)
+
 # Trusted Capper Bot
 
 Discord bot that lets members apply for a **Trusted Capper** role. Members submit their bet history, the bot calculates their record (bets, win rate, units, ROI, track-record length), runs automatic checks against your thresholds, and posts the application to a staff channel with Approve / Deny buttons. Approving grants the role.
