@@ -1,73 +1,82 @@
 # Trusted Capper Bot
 
-Discord bot that lets members apply for a **Trusted Capper** role. Members submit their bet history, the bot calculates their record (bets, win rate, units, ROI, track-record length), runs automatic checks against your thresholds, and evaluates the application automatically and grants the role when every qualification requirement is met.
+Discord bot that evaluates Trusted Capper applications using a member-authorized, read-only connection to Juice Reel. Applicants run `/apply`, connect their own Juice Reel account through OAuth 2.0 + PKCE, and the bot imports settled bet history, calculates the record, applies the configured qualification rules, and assigns the Discord role automatically when every check passes.
 
-## What it can and can't verify
+## Verification model
 
-Sportsbooks don't offer public APIs for reading a customer's account, so the bot can't log into a member's book. What it does instead:
-
-- Calculates the record from a **CSV export** (Pikkit, Action Network, a Google Sheet, etc.)
-- Flags **duplicate bets** that already appear in another member's submission (copied records)
-- Retains the submitted CSV and evidence in the configured audit channel; the bot makes the routine qualification decision
-- Keeps the stored record so `/audit` can flag cappers who later go cold
-
-Applications that pass every configured check are automatically approved and assigned the Trusted Capper role. Staff are not required for routine approvals. Staff can still revoke a role for moderation.
+- The applicant authorizes access to `bets.settled.read`; the bot never asks for sportsbook or Juice Reel passwords.
+- Bet history is fetched server-to-server from Juice Reel's settled-bets API. The bot describes this accurately as Juice Reel-linked history; it does not claim to independently authenticate each sportsbook transaction beyond Juice Reel's own linked-data service.
+- OAuth state is random, hashed in the database, expires after 15 minutes, and can only be consumed once. PKCE uses S256.
+- Access and refresh tokens are encrypted at rest with Fernet. The encryption key and OAuth client secret must remain in the server's private `.env`.
+- A Juice Reel account ID can only be linked to one Discord account.
+- The bot logs the decision to the configured review channel and DMs the applicant. Staff are not required for routine approvals; `/revoke` remains available for moderation.
 
 ## Commands
 
 | Command | Who | What |
 |---|---|---|
-| `/apply record:<csv> proof:<image>` | Members | Automatically evaluates the submission and assigns the role if qualified |
+| `/apply` | Members | Starts the private Juice Reel authorization flow and automatic evaluation |
 | `/record [member]` | Members (own), staff (anyone) | Shows stored stats |
-| `/submit-update record:<csv>` | Trusted Cappers | Adds newer bets to their record |
-| `/audit` | Staff | Lists all cappers with ROI and units, flags underperformers |
+| `/submit-update record:<csv>` | Trusted Cappers | Adds newer bets from a CSV export |
+| `/audit` | Staff | Lists approved cappers with ROI and units |
 | `/revoke member reason` | Staff | Removes the role |
 
 ## Automatic qualification defaults
 
-The starting standards are **500 settled bets**, **180 calendar days** of history, **3% ROI**, and **+15 units** profit. Duplicate bets found in another member's record fail the automatic checks. These are configurable in `.env` using `MIN_BETS`, `MIN_DAYS`, `MIN_ROI`, and `MIN_UNITS`.
+Defaults are **500 settled bets**, **180 calendar days** of history, **3% ROI**, and **+15 units** profit. Duplicate bet IDs already present in another member's record fail qualification. Settings are configurable in `.env` using `MIN_BETS`, `MIN_DAYS`, `MIN_ROI`, and `MIN_UNITS`.
 
-The bot calculates from the submitted CSV; it cannot independently authenticate sportsbook exports. Treat uploaded records as self-reported evidence, not a guaranteed proof of future profitability. The bot also records the application outcome in the configured review/audit channel.
+For Juice Reel data, one unit is normalized to the average amount risked per graded bet in the imported history. Pushes are counted as settled bets but excluded from graded win-rate and risk calculations.
 
-## CSV format
+## Discord setup
 
-Needs a header row with at least a date and a result (or profit) column. Recognised names (case-insensitive):
+1. Create a Discord application and bot in the Discord Developer Portal.
+2. Invite it with `bot` and `applications.commands` scopes and `Manage Roles`, `Send Messages`, `Embed Links`, and `Attach Files` permissions.
+3. Move the bot's role above the Trusted Capper role.
+4. Configure the server ID, role ID, and audit/review channel ID in `.env`.
 
-- date: `date`, `placed`, `placed_at`, `bet_date`
-- sport: `sport`, `league`
-- bet: `description`, `bet`, `pick`, `event`, `selection`
-- odds: `odds`, `american_odds`, `price` (American like `-110`/`+150`, or decimal like `1.91`)
-- stake: `stake`, `units`, `risk`, `wager` (defaults to 1 unit if missing)
-- result: `result`, `status`, `outcome` (win/loss/push/pending, or W/L/P)
-- profit: `profit`, `net`, `pnl` (optional; overrides the odds calculation)
+## Juice Reel OAuth and local hosting
 
-## Setup
+The bot and SQLite database can remain on a private Ubuntu server. Only the callback listener needs to be reachable from the internet over HTTPS. The Docker Compose mapping binds callback port 8088 to **127.0.0.1 only**, so it is not directly exposed on the LAN or WAN.
 
-1. **Discord Developer Portal** → New Application → Bot → copy the token. No privileged intents are needed.
-2. Invite with scopes `bot` and `applications.commands`, permission **Manage Roles** (plus Send Messages, Embed Links, Attach Files in the review channel).
-3. In your server, drag the bot's role **above** the Trusted Capper role.
-4. Turn on Developer Mode (User Settings → Advanced), then right-click to copy the server ID, Trusted Capper role ID, and staff review channel ID.
-5. Run:
+Use an existing No-IP hostname and Caddy reverse proxy. Example Caddy site block (replace the hostname with the actual hostname you control):
+
+```caddy
+capper-auth.example.ddns.net {
+    reverse_proxy 127.0.0.1:8088
+}
+```
+
+Caddy handles HTTPS. Configure the Juice Reel OAuth application with the exact redirect URI:
+
+```
+https://capper-auth.example.ddns.net/juicereel/callback
+```
+
+The hostname must resolve to your home connection, and your existing Caddy/HTTPS setup must be reachable from outside your network. Do not forward port 8088 from the router; only Caddy's existing public HTTPS entry point should reach the local callback listener.
+
+Add the following values to the server's private `.env` after the Juice Reel OAuth application is registered:
+
+- `JUICEREEL_CLIENT_ID`
+- `JUICEREEL_CLIENT_SECRET`
+- `TOKEN_ENCRYPTION_KEY` — generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; back it up securely.
+- `OAUTH_PUBLIC_BASE_URL` — the HTTPS origin, without a trailing slash.
+- `OAUTH_PORT=8088`
+
+The redirect URI registered with Juice Reel must exactly match the configured callback URI. Never paste client secrets, bot tokens, or encryption keys into Discord or GitHub source files.
+
+## Run
 
 ```bash
-git clone <your repo url> && cd trusted-capper-bot
-cp .env.example .env      # fill in the values
+cp .env.example .env
+# Fill the Discord settings and, once available, the Juice Reel OAuth settings.
 docker compose up -d --build
 docker compose logs -f
 ```
 
 ## GitHub image builds
 
-`.github/workflows/docker.yml` builds a multi-arch (amd64 + arm64) image on every push to `main` and on `v*` tags, and pushes it to `ghcr.io/<owner>/<repo>`. No secrets to configure; it uses the built-in `GITHUB_TOKEN`.
-
-To run the prebuilt image on your server instead of building locally, uncomment `BOT_IMAGE` in `.env` and run:
-
-```bash
-docker compose pull && docker compose up -d
-```
-
-If the package is private, run `docker login ghcr.io` with a personal access token that has `read:packages`.
+The Docker workflow runs tests before building and publishing multi-architecture images. Branch images are published to GHCR (for example, the `dev` tag for the `dev` branch). The `latest` tag is reserved for `main`.
 
 ## Data
 
-SQLite database lives in `./data` (mounted at `/data`). Back that folder up.
+SQLite database lives in `./data` (mounted at `/data`). Back up that folder and the `TOKEN_ENCRYPTION_KEY` together. Without the encryption key, stored OAuth tokens cannot be recovered.
