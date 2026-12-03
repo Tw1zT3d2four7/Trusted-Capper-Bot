@@ -356,7 +356,7 @@ class TCBot(commands.Bot):
             embed.color = color
             embed.add_field(name="Automatic decision", value=decision, inline=False)
             channel = self.get_channel(config.REVIEW_CHANNEL_ID) or await self.fetch_channel(config.REVIEW_CHANNEL_ID)
-            message = await channel.send(embed=embed)
+            message = await channel.send(embed=embed, view=ReviewView() if role_error else None)
             await db.set_message(app_id, message.id)
 
             if qualified and not role_error:
