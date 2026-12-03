@@ -23,6 +23,23 @@ CREATE TABLE IF NOT EXISTS bets(
     UNIQUE(user_id, hash)
 );
 CREATE INDEX IF NOT EXISTS idx_bets_hash ON bets(hash);
+CREATE TABLE IF NOT EXISTS oauth_sessions(
+    state_hash TEXT PRIMARY KEY,
+    discord_user_id INTEGER NOT NULL,
+    verifier TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_created ON oauth_sessions(created_at);
+CREATE TABLE IF NOT EXISTS juicereel_accounts(
+    discord_user_id INTEGER PRIMARY KEY,
+    provider_user_id INTEGER NOT NULL UNIQUE,
+    display_name TEXT,
+    access_token_enc TEXT NOT NULL,
+    refresh_token_enc TEXT NOT NULL,
+    expires_at TEXT,
+    scope TEXT,
+    linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -121,3 +138,50 @@ async def duplicates_elsewhere(user_id, hashes):
             )
             found += (await cur.fetchone())[0]
     return found
+
+
+async def create_oauth_session(state_hash, discord_user_id, verifier):
+    async with aiosqlite.connect(config.DB_PATH) as c:
+        await c.execute("DELETE FROM oauth_sessions WHERE created_at < datetime('now', '-15 minutes')")
+        await c.execute(
+            "INSERT INTO oauth_sessions(state_hash, discord_user_id, verifier) VALUES(?,?,?)",
+            (state_hash, discord_user_id, verifier),
+        )
+        await c.commit()
+
+
+async def consume_oauth_session(state_hash):
+    async with aiosqlite.connect(config.DB_PATH) as c:
+        c.row_factory = aiosqlite.Row
+        await c.execute("BEGIN IMMEDIATE")
+        cur = await c.execute(
+            "SELECT discord_user_id, verifier FROM oauth_sessions "
+            "WHERE state_hash=? AND created_at >= datetime('now', '-15 minutes')",
+            (state_hash,),
+        )
+        row = await cur.fetchone()
+        if row:
+            await c.execute("DELETE FROM oauth_sessions WHERE state_hash=?", (state_hash,))
+        await c.commit()
+        return dict(row) if row else None
+
+
+async def save_juicereel_account(discord_user_id, provider_user_id, display_name,
+                                  access_token_enc, refresh_token_enc, expires_at, scope):
+    async with aiosqlite.connect(config.DB_PATH) as c:
+        await c.execute(
+            "INSERT INTO juicereel_accounts(discord_user_id, provider_user_id, display_name, "
+            "access_token_enc, refresh_token_enc, expires_at, scope) VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(discord_user_id) DO UPDATE SET "
+            "provider_user_id=excluded.provider_user_id, display_name=excluded.display_name, "
+            "access_token_enc=excluded.access_token_enc, refresh_token_enc=excluded.refresh_token_enc, "
+            "expires_at=excluded.expires_at, scope=excluded.scope, linked_at=CURRENT_TIMESTAMP",
+            (discord_user_id, provider_user_id, display_name, access_token_enc,
+             refresh_token_enc, expires_at, scope),
+        )
+        await c.commit()
+
+
+async def juicereel_account(discord_user_id):
+    rows = await _fetch("SELECT * FROM juicereel_accounts WHERE discord_user_id=?", (discord_user_id,))
+    return rows[0] if rows else None
