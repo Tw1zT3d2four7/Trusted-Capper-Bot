@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from aiohttp import web
@@ -273,7 +274,7 @@ class TCBot(commands.Bot):
             scopes = tokens.get("scope", "")
             if isinstance(scopes, list):
                 scopes = " ".join(scopes)
-            if "bets.settled.read" not in str(scopes).split():
+            if scopes and "bets.settled.read" not in str(scopes).split():
                 raise oauth.OAuthError("Juice Reel did not grant settled-bet history permission.")
 
             client = JuiceReelClient(config.JUICEREEL_CLIENT_ID, tokens["access_token"])
@@ -292,12 +293,17 @@ class TCBot(commands.Bot):
                 raise oauth.OAuthError("Join the Discord server before applying.") from exc
 
             expires = datetime.now(timezone.utc) + timedelta(seconds=int(tokens.get("expires_in", 3600)))
-            await db.save_juicereel_account(
-                discord_user_id, int(profile["id"]), str(profile.get("displayName") or "")[:100],
-                oauth.encrypt_token(tokens["access_token"]),
-                oauth.encrypt_token(tokens["refresh_token"]),
-                expires.isoformat(), str(scopes),
-            )
+            try:
+                await db.save_juicereel_account(
+                    discord_user_id, int(profile["id"]), str(profile.get("displayName") or "")[:100],
+                    oauth.encrypt_token(tokens["access_token"]),
+                    oauth.encrypt_token(tokens["refresh_token"]),
+                    expires.isoformat(), str(scopes),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise oauth.OAuthError(
+                    "This Juice Reel account is already linked to a different Discord user."
+                ) from exc
             app_id = await db.create_application(
                 discord_user_id, "Juice Reel OAuth-linked history",
                 f"Juice Reel account: {str(profile.get('displayName') or 'Connected account')[:100]}",
