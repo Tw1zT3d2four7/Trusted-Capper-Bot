@@ -91,8 +91,11 @@ async def add_bets(user_id, app_id, rows):
     async with aiosqlite.connect(config.DB_PATH) as c:
         before = (await (await c.execute("SELECT COUNT(*) FROM bets WHERE user_id=?", (user_id,))).fetchone())[0]
         await c.executemany(
-            "INSERT OR IGNORE INTO bets(user_id, app_id, hash, placed_at, sport, description, odds, stake, result, profit) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO bets(user_id, app_id, hash, placed_at, sport, description, odds, stake, result, profit) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(user_id, hash) DO UPDATE SET "
+            "app_id=COALESCE(excluded.app_id, bets.app_id), "
+            "result=excluded.result, profit=excluded.profit, odds=excluded.odds, stake=excluded.stake",
             [(user_id, app_id, r["hash"], r["placed_at"], r["sport"], r["description"],
               r["odds"], r["stake"], r["result"], r["profit"]) for r in rows],
         )
