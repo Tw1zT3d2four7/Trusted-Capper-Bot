@@ -10,7 +10,7 @@ from discord.ext import commands
 
 from . import config, db, oauth
 from . import stats as st
-from .juicereel import JuiceReelClient, normalize_settled_bets
+from .juicereel import JuiceReelClient, JuiceReelError, normalize_settled_bets
 
 log = logging.getLogger("trusted-capper")
 MAX_CSV_BYTES = 2 * 1024 * 1024
@@ -367,7 +367,7 @@ class TCBot(commands.Bot):
                 return web.Response(text="Your history qualifies, but Discord role configuration needs attention.")
             await dm(member, "Your application was evaluated but did not meet all Trusted Capper requirements. Check the result in Discord.")
             return web.Response(text="Your history was evaluated. Please return to Discord for the result.")
-        except (oauth.OAuthError, ValueError, TypeError) as exc:
+        except (oauth.OAuthError, JuiceReelError, ValueError, TypeError) as exc:
             log.warning("Juice Reel callback rejected: %s", exc)
             return web.Response(text=str(exc), status=400)
         except Exception:
