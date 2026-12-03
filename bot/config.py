@@ -25,6 +25,22 @@ AUDIT_MIN_ROI = _float("AUDIT_MIN_ROI", 0.0)
 
 DB_PATH = os.environ.get("DB_PATH", "/data/trusted_capper.db")
 
+# Juice Reel OAuth. Keep secrets in the server's .env, never in Discord or Git.
+JUICEREEL_CLIENT_ID = os.environ.get("JUICEREEL_CLIENT_ID", "").strip()
+JUICEREEL_CLIENT_SECRET = os.environ.get("JUICEREEL_CLIENT_SECRET", "").strip()
+TOKEN_ENCRYPTION_KEY = os.environ.get("TOKEN_ENCRYPTION_KEY", "").strip()
+OAUTH_PUBLIC_BASE_URL = os.environ.get("OAUTH_PUBLIC_BASE_URL", "").strip().rstrip("/")
+OAUTH_REDIRECT_URI = os.environ.get(
+    "OAUTH_REDIRECT_URI", f"{OAUTH_PUBLIC_BASE_URL}/juicereel/callback" if OAUTH_PUBLIC_BASE_URL else ""
+).strip()
+OAUTH_HOST = os.environ.get("OAUTH_HOST", "0.0.0.0")
+OAUTH_PORT = _int("OAUTH_PORT", 8088)
+
+
+def juicereel_oauth_configured():
+    return all((JUICEREEL_CLIENT_ID, JUICEREEL_CLIENT_SECRET,
+                TOKEN_ENCRYPTION_KEY, OAUTH_REDIRECT_URI))
+
 
 def validate():
     missing = [
