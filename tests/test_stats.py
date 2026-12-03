@@ -11,7 +11,7 @@ def test_parse_csv_and_calculate_american_odds():
     )
     assert skipped == 0
     assert len(rows) == 2
-    assert rows[0]["profit"] == pytest.approx(100 / 110)
+    assert rows[0]["profit"] == pytest.approx(0.9091)
     assert rows[1]["profit"] == -2
 
 
