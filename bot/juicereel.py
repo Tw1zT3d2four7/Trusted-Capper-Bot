@@ -36,16 +36,14 @@ class JuiceReelClient:
         if self._session is not None:
             async with self._session.get(f"{API_BASE}{path}", headers=headers, params=params) as response:
                 if response.status >= 400:
-                    body = await response.text()
-                    raise JuiceReelError(f"Juice Reel API returned HTTP {response.status}: {body[:300]}")
+                    raise JuiceReelError(f"Juice Reel API returned HTTP {response.status}.")
                 return await response.json()
 
         timeout = aiohttp.ClientTimeout(total=30)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(f"{API_BASE}{path}", headers=headers, params=params) as response:
                 if response.status >= 400:
-                    body = await response.text()
-                    raise JuiceReelError(f"Juice Reel API returned HTTP {response.status}: {body[:300]}")
+                    raise JuiceReelError(f"Juice Reel API returned HTTP {response.status}.")
                 return await response.json()
 
     async def get_me(self) -> dict[str, Any]:
