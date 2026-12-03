@@ -1,0 +1,11 @@
+services:
+  trusted-capper-bot:
+    # Set BOT_IMAGE in .env to your GHCR image to pull the prebuilt one
+    # (docker compose pull && docker compose up -d). Otherwise it builds locally.
+    image: ${BOT_IMAGE:-trusted-capper-bot:local}
+    build: .
+    container_name: trusted-capper-bot
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
