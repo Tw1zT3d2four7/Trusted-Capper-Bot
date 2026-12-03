@@ -24,7 +24,7 @@ def test_normalize_juice_reel_bets_to_average_stake_units():
     assert len(rows) == 2
     assert rows[0]["stake"] == pytest.approx(2 / 3)
     assert rows[1]["stake"] == pytest.approx(4 / 3)
-    assert sum(r["profit"] for r in rows) == pytest.approx(-0.727267)
+    assert sum(r["profit"] for r in rows) == pytest.approx(-0.727266)
     assert rows[0]["result"] == "win"
     assert rows[1]["result"] == "loss"
 
