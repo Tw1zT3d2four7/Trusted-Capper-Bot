@@ -59,7 +59,7 @@ def test_pending_bets_do_not_extend_qualifying_history():
     rows, _ = stats.parse_csv(
         "date,stake,result,profit\n"
         "2025-01-01,1,win,1\n"
-        "2026-01-01,1,pending,0\n"
+        "2026-01-01,1,pending,\n"
     )
     summary = stats.summarize(rows)
     assert summary["first"] == "2025-01-01"
