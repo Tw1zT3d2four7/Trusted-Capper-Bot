@@ -221,9 +221,9 @@ class ApplyModal(discord.ui.Modal, title="Trusted Capper Application"):
                 ephemeral=True,
             )
         else:
-            failed = "\\n".join(f"• {label}" for ok, label in checks if not ok)
+            failed = "\n".join(f"• {label}" for ok, label in checks if not ok)
             await inter.followup.send(
-                f"Application #{app_id} was not approved because it did not meet the requirements:\\n{failed}",
+                f"Application #{app_id} was not approved because it did not meet the requirements:\n{failed}",
                 ephemeral=True,
             )
 
