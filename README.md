@@ -38,7 +38,7 @@ For Juice Reel data, one unit is normalized to the average amount risked per gra
 
 The bot and SQLite database can remain on a private Ubuntu server. Only the callback listener needs to be reachable from the internet over HTTPS. The Docker Compose mapping binds callback port 8088 to **127.0.0.1 only**, so it is not directly exposed on the LAN or WAN.
 
-Use the No-IP hostname and Caddy reverse proxy you already operate. You can use the existing hostname with a dedicated callback path; a new domain or tunnel is not required. Add this matcher inside that hostname's existing Caddy site block, before any catch-all proxy/handler:
+Use the No-IP hostname placeholder `YOUR-NOIP-HOSTNAME` until you create or choose the hostname. Keep your existing Caddy reverse proxy; a new domain or tunnel is not required. Add this matcher inside that hostname's existing Caddy site block, before any catch-all proxy/handler:
 
 ```caddy
 @juicereel path /juicereel/callback
@@ -49,7 +49,7 @@ reverse_proxy @juicereel 127.0.0.1:8088
 Caddy handles HTTPS. Configure the Juice Reel OAuth application with the exact redirect URI, using your real existing No-IP hostname:
 
 ```
-https://YOUR-EXISTING-NOIP-HOSTNAME/juicereel/callback
+https://YOUR-NOIP-HOSTNAME/juicereel/callback
 ```
 
 The hostname must resolve to your home connection, and your existing Caddy/HTTPS setup must be reachable from outside your network. Do not forward port 8088 from the router; only Caddy's existing public HTTPS entry point should reach the local callback listener. If the existing site has a catch-all reverse proxy, keep the Juice Reel matcher ahead of it so this path is routed to the bot. The `log_skip` line is intentional: OAuth callbacks contain a short-lived authorization code and state in the query string, so Caddy access logs should not record those requests.
