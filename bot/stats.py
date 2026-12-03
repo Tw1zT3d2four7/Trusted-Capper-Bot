@@ -146,7 +146,10 @@ def summarize(rows):
     pushes = sum(1 for r in settled if r["result"] == "push")
     risked = sum(r["stake"] for r in graded)
     units = sum(r["profit"] or 0 for r in settled)
-    dates = sorted(date.fromisoformat(str(r["placed_at"])[:10]) for r in rows if r.get("placed_at"))
+    dates = sorted(
+        date.fromisoformat(str(r["placed_at"])[:10])
+        for r in settled if r.get("placed_at")
+    )
     return {
         "bets": len(rows),
         "settled": len(settled),
