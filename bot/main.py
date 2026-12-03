@@ -1,12 +1,15 @@
 import logging
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+
+from aiohttp import web
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import config, db
+from . import config, db, oauth
 from . import stats as st
+from .juicereel import JuiceReelClient, normalize_settled_bets
 
 log = logging.getLogger("trusted-capper")
 MAX_CSV_BYTES = 2 * 1024 * 1024
@@ -235,9 +238,135 @@ class TCBot(commands.Bot):
     async def setup_hook(self):
         await db.init()
         self.add_view(ReviewView())
+        self.oauth_runner = None
+        self.oauth_manager = None
+        if config.juicereel_oauth_configured():
+            self.oauth_manager = oauth.JuiceReelOAuth(
+                config.JUICEREEL_CLIENT_ID, config.JUICEREEL_CLIENT_SECRET,
+                config.OAUTH_REDIRECT_URI,
+            )
+            app = web.Application(client_max_size=16 * 1024)
+            app.router.add_get("/juicereel/callback", self.juicereel_callback)
+            self.oauth_runner = web.AppRunner(app, access_log=None)
+            await self.oauth_runner.setup()
+            site = web.TCPSite(self.oauth_runner, config.OAUTH_HOST, config.OAUTH_PORT)
+            await site.start()
+            log.info("Juice Reel callback listening on %s:%s", config.OAUTH_HOST, config.OAUTH_PORT)
         guild = discord.Object(config.GUILD_ID)
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)
+
+    async def close(self):
+        if self.oauth_runner:
+            await self.oauth_runner.cleanup()
+        await super().close()
+
+    async def juicereel_callback(self, request):
+        if not self.oauth_manager:
+            return web.Response(text="Juice Reel linking is not configured.", status=503)
+        if request.query.get("error"):
+            return web.Response(text="Authorization was cancelled. Return to Discord and run /apply again.")
+        try:
+            discord_user_id, tokens = await self.oauth_manager.consume_callback(
+                request.query.get("state", ""), request.query.get("code", "")
+            )
+            scopes = tokens.get("scope", "")
+            if isinstance(scopes, list):
+                scopes = " ".join(scopes)
+            if "bets.settled.read" not in str(scopes).split():
+                raise oauth.OAuthError("Juice Reel did not grant settled-bet history permission.")
+
+            client = JuiceReelClient(config.JUICEREEL_CLIENT_ID, tokens["access_token"])
+            profile = await client.get_me()
+            raw_bets = await client.settled_bets()
+            rows = normalize_settled_bets(raw_bets)
+            if not rows:
+                raise oauth.OAuthError("No settled betting history was available.")
+
+            guild = self.get_guild(config.GUILD_ID)
+            if guild is None:
+                raise oauth.OAuthError("The configured Discord server is unavailable.")
+            try:
+                member = await guild.fetch_member(discord_user_id)
+            except discord.NotFound as exc:
+                raise oauth.OAuthError("Join the Discord server before applying.") from exc
+
+            expires = datetime.now(timezone.utc) + timedelta(seconds=int(tokens.get("expires_in", 3600)))
+            await db.save_juicereel_account(
+                discord_user_id, int(profile["id"]), str(profile.get("displayName") or "")[:100],
+                oauth.encrypt_token(tokens["access_token"]),
+                oauth.encrypt_token(tokens["refresh_token"]),
+                expires.isoformat(), str(scopes),
+            )
+            app_id = await db.create_application(
+                discord_user_id, "Juice Reel OAuth-linked history",
+                f"Juice Reel account: {str(profile.get('displayName') or 'Connected account')[:100]}",
+                "Settled history retrieved through the Juice Reel API.", None,
+            )
+            await db.add_bets(discord_user_id, app_id, rows)
+            summary = st.summarize(rows)
+            duplicates = await db.duplicates_elsewhere(
+                discord_user_id, [row["hash"] for row in rows]
+            )
+            checks = st.evaluate(summary, duplicates)
+            qualified = all(ok for ok, _ in checks)
+            role = guild.get_role(config.ROLE_ID)
+            role_error = None
+            if qualified:
+                if role is None:
+                    role_error = "Trusted Capper role is missing."
+                elif guild.me is None or not guild.me.guild_permissions.manage_roles:
+                    role_error = "Bot is missing Manage Roles permission."
+                elif guild.me.top_role <= role:
+                    role_error = "Move the bot role above Trusted Capper in Discord role settings."
+                else:
+                    try:
+                        await member.add_roles(role, reason=f"Automatic Juice Reel qualification #{app_id}")
+                    except discord.Forbidden:
+                        role_error = "Discord denied role assignment; check Manage Roles and role hierarchy."
+                    except discord.HTTPException:
+                        role_error = "Discord role assignment failed temporarily."
+
+            if qualified and not role_error:
+                await db.decide(app_id, "approved", self.user.id if self.user else 0,
+                                "Automatically qualified using Juice Reel-linked history.")
+                decision = f"✅ Approved — {role.mention} role assigned."
+                color = discord.Color.green()
+            elif qualified:
+                await db.decide(app_id, "pending", 0, role_error)
+                decision = f"⚠️ Qualified, but role assignment is blocked: {role_error}"
+                color = discord.Color.orange()
+            else:
+                failed = "; ".join(label for ok, label in checks if not ok)
+                await db.decide(app_id, "denied", 0, failed)
+                decision = "❌ Not approved — one or more qualification requirements were not met."
+                color = discord.Color.red()
+
+            embed = review_embed(
+                app_id, member, summary, checks, "Juice Reel (OAuth-linked)",
+                str(profile.get("displayName") or "Connected account"),
+                "Settled betting history retrieved from Juice Reel.", None, 0,
+            )
+            embed.color = color
+            embed.add_field(name="Automatic decision", value=decision, inline=False)
+            channel = self.get_channel(config.REVIEW_CHANNEL_ID) or await self.fetch_channel(config.REVIEW_CHANNEL_ID)
+            message = await channel.send(embed=embed)
+            await db.set_message(app_id, message.id)
+
+            if qualified and not role_error:
+                await dm(member, f"🎉 Your Juice Reel-linked history qualified you as a Trusted Capper in {guild.name}. The role has been assigned.")
+                return web.Response(text="Your history was evaluated successfully. You can return to Discord.")
+            if role_error:
+                await dm(member, f"Your record qualifies, but the server needs to fix role configuration: {role_error}")
+                return web.Response(text="Your history qualifies, but Discord role configuration needs attention.")
+            await dm(member, "Your application was evaluated but did not meet all Trusted Capper requirements. Check the result in Discord.")
+            return web.Response(text="Your history was evaluated. Please return to Discord for the result.")
+        except (oauth.OAuthError, ValueError, TypeError) as exc:
+            log.warning("Juice Reel callback rejected: %s", exc)
+            return web.Response(text=str(exc), status=400)
+        except Exception:
+            log.exception("Unexpected Juice Reel callback processing error")
+            return web.Response(text="We could not complete the application. Return to Discord and contact staff.", status=500)
 
     async def on_ready(self):
         log.info("Logged in as %s", self.user)
@@ -246,27 +375,30 @@ class TCBot(commands.Bot):
 bot = TCBot()
 
 
-@bot.tree.command(name="apply", description="Apply for the Trusted Capper role")
+@bot.tree.command(name="apply", description="Apply for the Trusted Capper role using Juice Reel")
 @app_commands.guild_only()
-@app_commands.describe(
-    record="CSV export of your bet history (date, sport, bet, odds, stake, result)",
-    proof="Screenshot of your tracker or sportsbook history",
-)
-async def apply(inter: discord.Interaction, record: Optional[discord.Attachment] = None,
-                proof: Optional[discord.Attachment] = None):
+async def apply(inter: discord.Interaction):
+    if not config.juicereel_oauth_configured() or not bot.oauth_manager:
+        return await inter.response.send_message(
+            "Juice Reel linking is not configured yet. Please try again after the server administrator completes setup.",
+            ephemeral=True,
+        )
     role = inter.guild.get_role(config.ROLE_ID)
     if role in inter.user.roles:
         return await inter.response.send_message("You already have the Trusted Capper role.", ephemeral=True)
     if await db.pending_for(inter.user.id):
         return await inter.response.send_message("You already have an application under review.", ephemeral=True)
-    if not record and not proof:
-        return await inter.response.send_message(
-            "Attach your bet history CSV (`record`) and/or a screenshot (`proof`). A CSV is strongly preferred.",
-            ephemeral=True,
-        )
-    if record and record.size > MAX_CSV_BYTES:
-        return await inter.response.send_message("That CSV is over 2 MB.", ephemeral=True)
-    await inter.response.send_modal(ApplyModal(record, proof))
+    try:
+        link = await bot.oauth_manager.authorization_url(inter.user.id)
+    except Exception:
+        log.exception("Could not create Juice Reel authorization link")
+        return await inter.response.send_message("I couldn't start Juice Reel linking. Please try again later.", ephemeral=True)
+    await inter.response.send_message(
+        f"**Connect your Juice Reel account to apply.**\\n[Authorize Juice Reel]({link})\\n\\n"
+        "Approve read-only access to your settled betting history. The bot evaluates the history automatically. "
+        "This authorization link expires after 15 minutes and can only be used once.",
+        ephemeral=True,
+    )
 
 
 @bot.tree.command(name="record", description="Show a stored betting record")
