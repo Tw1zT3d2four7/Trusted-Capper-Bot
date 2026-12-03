@@ -42,6 +42,7 @@ Use the No-IP hostname and Caddy reverse proxy you already operate. You can use 
 
 ```caddy
 @juicereel path /juicereel/callback
+log_skip @juicereel
 reverse_proxy @juicereel 127.0.0.1:8088
 ```
 
@@ -51,7 +52,7 @@ Caddy handles HTTPS. Configure the Juice Reel OAuth application with the exact r
 https://YOUR-EXISTING-NOIP-HOSTNAME/juicereel/callback
 ```
 
-The hostname must resolve to your home connection, and your existing Caddy/HTTPS setup must be reachable from outside your network. Do not forward port 8088 from the router; only Caddy's existing public HTTPS entry point should reach the local callback listener. If the existing site has a catch-all reverse proxy, keep the Juice Reel matcher ahead of it so this path is routed to the bot.
+The hostname must resolve to your home connection, and your existing Caddy/HTTPS setup must be reachable from outside your network. Do not forward port 8088 from the router; only Caddy's existing public HTTPS entry point should reach the local callback listener. If the existing site has a catch-all reverse proxy, keep the Juice Reel matcher ahead of it so this path is routed to the bot. The `log_skip` line is intentional: OAuth callbacks contain a short-lived authorization code and state in the query string, so Caddy access logs should not record those requests.
 
 Add the following values to the server's private `.env` after the Juice Reel OAuth application is registered:
 
