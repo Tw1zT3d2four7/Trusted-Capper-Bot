@@ -17,10 +17,10 @@ ROLE_ID = _int("TRUSTED_CAPPER_ROLE_ID")
 REVIEW_CHANNEL_ID = _int("REVIEW_CHANNEL_ID")
 STAFF_ROLE_ID = _int("STAFF_ROLE_ID")
 
-MIN_BETS = _int("MIN_BETS", 100)
-MIN_DAYS = _int("MIN_DAYS", 60)
+MIN_BETS = _int("MIN_BETS", 500)
+MIN_DAYS = _int("MIN_DAYS", 180)
 MIN_ROI = _float("MIN_ROI", 3.0)
-MIN_UNITS = _float("MIN_UNITS", 5.0)
+MIN_UNITS = _float("MIN_UNITS", 15.0)
 AUDIT_MIN_ROI = _float("AUDIT_MIN_ROI", 0.0)
 
 DB_PATH = os.environ.get("DB_PATH", "/data/trusted_capper.db")
