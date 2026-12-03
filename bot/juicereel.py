@@ -6,6 +6,7 @@ server-side OAuth flow; never expose the client secret to Discord users.
 from __future__ import annotations
 
 import hashlib
+import math
 from datetime import datetime
 from statistics import fmean
 from typing import Any
@@ -124,8 +125,10 @@ def normalize_settled_bets(bets: list[dict[str, Any]]) -> list[dict[str, Any]]:
             profit = float(bet.get("netResult"))
         except (TypeError, ValueError) as exc:
             raise JuiceReelError("A settled bet is missing valid risk or net-result data.") from exc
-        if risked <= 0:
-            raise JuiceReelError("A settled bet has a non-positive amount risked.")
+        if not math.isfinite(risked) or not math.isfinite(profit):
+            raise JuiceReelError("A settled bet has non-finite risk or net-result data.")
+        if risked < 0 or (result != "push" and risked <= 0):
+            raise JuiceReelError("A graded settled bet has a non-positive amount risked.")
 
         subbets = bet.get("Subbets") or []
         first_subbet = subbets[0] if subbets and isinstance(subbets[0], dict) else {}
@@ -157,7 +160,7 @@ def normalize_settled_bets(bets: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "sport": r["sport"],
         "description": r["description"],
         "odds": r["odds"],
-        "stake": round(r["risked"] / unit_size, 6),
+        "stake": round(r["risked"] / unit_size, 6) if r["risked"] > 0 else 0.0,
         "result": r["result"],
         "profit": round(r["profit"] / unit_size, 6),
     } for r in raw_rows]
