@@ -1,8 +1,20 @@
 # Trusted Capper Bot
 
+**Put your record to the test. Connect your Juice Reel account, verify your settled bet history, meet the qualification standards, and earn the Trusted Capper Discord role automatically.**
+
+> **Powered by: Odds Intelligence**
+
+## The applicant journey
+
+1. Run `/apply` in the Discord server.
+2. Securely connect your own Juice Reel account using the private authorization link.
+3. The bot imports your settled bet history and evaluates your record automatically.
+4. Meet the qualification standards and the Trusted Capper role is assigned automatically.
+
+
 Discord bot that evaluates Trusted Capper applications using a member-authorized, read-only connection to Juice Reel. Applicants run `/apply`, connect their own Juice Reel account through OAuth 2.0 + PKCE, and the bot imports settled bet history, calculates the record, applies the configured qualification rules, and assigns the Discord role automatically when every check passes.
 
-## Verification model
+## Qualification standards\n\nThe default requirements are **500+ settled bets**, **180+ days** of history, **3%+ ROI**, and **15+ units** of profit. Applications are evaluated automatically; staff intervention is only needed for exceptional Discord role-permission or hierarchy issues.\n\n## Verification model
 
 - The applicant authorizes access to `bets.settled.read`; the bot never asks for sportsbook or Juice Reel passwords.
 - Bet history is fetched server-to-server from Juice Reel's settled-bets API. The bot describes this accurately as Juice Reel-linked history; it does not claim to independently authenticate each sportsbook transaction beyond Juice Reel's own linked-data service.
